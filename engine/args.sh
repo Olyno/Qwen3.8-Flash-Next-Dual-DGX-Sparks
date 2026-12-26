@@ -9,7 +9,7 @@
     [[ -n "${MODEL_REVISION:-}" ]] && VLLM_ARGS+=("--revision" "$MODEL_REVISION")
     [[ -n "$CHAT_TEMPLATE" ]] && VLLM_ARGS+=("--chat-template" "/chat_template.jinja")
     VLLM_ARGS+=("--tensor-parallel-size" "$TENSOR_PARALLEL_SIZE")
-    # v0.32 PLE placement reads EngramConfig, not VLLM_PLE_CPU_OFFLOAD.
+    # v0.36 PLE placement reads EngramConfig (cpu_offload / disk_offload), not VLLM_PLE_CPU_OFFLOAD.
     if [[ "$V030" == "true" ]]; then
         VLLM_ARGS+=("--engram-config" "'{\"cpu_offload\":$PLE_OFFLOAD}'")
     fi
@@ -70,7 +70,9 @@
     # JSON args: use printf to build properly quoted strings for the heredoc
     if [[ "$MTP_NUM_SPECULATIVE_TOKENS" -gt 0 ]]; then
         _SPEC_EXTRA=""
-        [[ "$MTP_DISABLE_BLOCK_DROP" == "1" ]] && _SPEC_EXTRA+=',"disable_eagle_block_drop":true'
+        # v0.36.0 (vllm#66234) removed disable_eagle_block_drop and EAGLE block
+        # dropping in favor of lookahead block hashes; keep it legacy-only.
+        [[ "$MTP_DISABLE_BLOCK_DROP" == "1" && "$V030" != "true" ]] && _SPEC_EXTRA+=',"disable_eagle_block_drop":true'
         [[ "$MTP_INDEX_SHARE" == "true" ]] && _SPEC_EXTRA+=',"index_share_for_mtp_iteration":true'
         [[ -n "$MTP_REJECTION_SAMPLE_METHOD" ]] && _SPEC_EXTRA+=",\"rejection_sample_method\":\"$MTP_REJECTION_SAMPLE_METHOD\""
         if [[ -n "$MTP_DRAFT_SAMPLE_METHOD" ]]; then

@@ -15,7 +15,7 @@
     [[ -n "$CHAT_TEMPLATE" ]] && HEAD_CHAT_MOUNT="-v $CHAT_TEMPLATE:/chat_template.jinja:ro"
 
     # The v030 lane uses --engram-config in the shared args. Only the legacy
-    # image consumes VLLM_PLE_CPU_OFFLOAD; sending it to v0.32 leaves the
+    # image consumes VLLM_PLE_CPU_OFFLOAD; sending it to v0.36 leaves the
     # default pinned-host placement enabled even when offload is false.
     if [[ "$V030" == "true" ]]; then
         PLE_OFFLOAD_ENV=""

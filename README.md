@@ -39,7 +39,7 @@ Config is split in two, on purpose:
 
 | Recipe | Model | Image | Use |
 |---|---|---|---|
-| `prod` (default) | [Olyno/Qwen3.8-Flash-Next-NVFP4-lean](https://huggingface.co/Olyno/Qwen3.8-Flash-Next-NVFP4-lean) (HF cache, pinned revision) | `vllm/vllm-openai:v0.32.0` | our serving config |
+| `prod` (default) | [Olyno/Qwen3.8-Flash-Next-NVFP4-lean](https://huggingface.co/Olyno/Qwen3.8-Flash-Next-NVFP4-lean) (HF cache, pinned revision) | `vllm/vllm-openai:v0.36.0` | our serving config |
 | `mia` | `nvidia/Qwen3.8-Flash-Next-NVFP4` (HF cache, stock weights) | `vllm/vllm-openai:qwen38-flash-next` | vendor reference, day-0 defaults |
 
 All new optimizations land in `prod.yaml`.
@@ -109,14 +109,15 @@ also rsynced to the worker's `~/models/<name>` once). `model_path` is mutually
 exclusive with `nfs_share` and `ABLIT=1`.
 
 Production sets `ple_prefill_prefetch: auto`: prefetch is enabled only on the
-v0.32 mmap-offload path. `NODES=1` normally enables offload and prefetch;
+v0.36 mmap-offload path. `NODES=1` normally enables offload and prefetch;
 `NODES=2` normally keeps PLE on-device and disables both. An explicit
 `ple_offload: false` also disables automatic prefetch. Other recipes default
 prefetch to false; explicit `ple_prefill_prefetch: true` still requires offload.
 The v030 lane passes `--engram-config '{"cpu_offload":false}'` for on-device
-PLE, or `true` for the mmap-offload path, on both ranks. The old
-`VLLM_PLE_CPU_OFFLOAD` environment variable is only for the legacy image:
-v0.32 ignores it and otherwise defaults to pinned CPU tables.
+PLE, or `true` for the mmap-offload path, on both ranks (v0.36 also adds native
+`EngramConfig.disk_offload`). The old `VLLM_PLE_CPU_OFFLOAD` environment
+variable is only for the legacy image: v0.36 ignores it and otherwise defaults
+to pinned CPU tables.
 
 With PLE mmap offload, persistent tables are accepted only after streaming
 SHA-256 over the actual checkpoint's PLE weights, scales and hash buffers.
@@ -292,7 +293,7 @@ with copied code are in [licenses/](licenses). The short version:
 | FP8 KV cache kernels, draft-vocabulary builder | [MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark) (AGPL-3.0-or-later) |
 | FP8 draft head, determinism knobs | [sfxnz/Qwen3.8-Flash-Next-NVFP4-vLLM-2x-DGX-Spark](https://github.com/sfxnz/Qwen3.8-Flash-Next-NVFP4-vLLM-2x-DGX-Spark) (MIT) |
 | QSA fused draft, RoPE clamp, loader cache drop | [myllmbox/qwen38-flash-next-recipe](https://github.com/myllmbox/qwen38-flash-next-recipe) (MIT) and its Apache-2.0 vLLM fork |
-| vLLM PR backports under `patches/` | [vllm-project/vllm](https://github.com/vllm-project/vllm) (Apache-2.0) — [#53388](https://github.com/vllm-project/vllm/pull/53388), [#53899](https://github.com/vllm-project/vllm/pull/53899), [#57128](https://github.com/vllm-project/vllm/pull/57128), [#58040](https://github.com/vllm-project/vllm/pull/58040), [#58449](https://github.com/vllm-project/vllm/pull/58449); authors in NOTICE. Backports superseded by native vLLM v0.32.0 delivery were removed |
+| vLLM PR backports under `patches/` | [vllm-project/vllm](https://github.com/vllm-project/vllm) (Apache-2.0) — [#53388](https://github.com/vllm-project/vllm/pull/53388), [#53899](https://github.com/vllm-project/vllm/pull/53899), [#57128](https://github.com/vllm-project/vllm/pull/57128), [#58040](https://github.com/vllm-project/vllm/pull/58040), [#58449](https://github.com/vllm-project/vllm/pull/58449); authors in NOTICE. Backports superseded by native vLLM v0.36.0 delivery ([#58449](https://github.com/vllm-project/vllm/pull/58449), [#59759](https://github.com/vllm-project/vllm/pull/59759), [#66234](https://github.com/vllm-project/vllm/pull/66234)) are disabled on the v030 lane |
 | FP8-KV approach (via MiaAI-Lab) | [lancelind/qwen3.8-Flash-DGX](https://github.com/lancelind/qwen3.8-Flash-DGX) (Apache-2.0) |
 | Concurrency / prefill benchmarks | [MiaAI-Lab/sparkDash](https://github.com/MiaAI-Lab/sparkDash) |
 | Reduced draft vocabulary technique | [FR-Spec](https://arxiv.org/abs/2502.19797) |

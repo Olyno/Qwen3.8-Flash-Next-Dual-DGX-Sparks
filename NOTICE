@@ -16,17 +16,20 @@ License: Apache-2.0 (licenses/APACHE-2.0.LICENSE)
   project" headers. The following upstream pull requests were backported or
   ported onto the vLLM lane:
 
-    #53388  disable_eagle_block_drop (ZeldaHuang)
+    #53388  disable_eagle_block_drop (ZeldaHuang; legacy lane only on v0.36.0
+            after #66234 removed EAGLE block dropping)
             -> patches/patch_block_drop.py
     #53899  PLE quant dispatch for Qwen3.8-Flash-Next (peakcrosser7,
             unmerged)
             -> patches/patch_ple_layer.py
-    #57128  MambaManager drop_eagle_block cache-hit fix (limwand, unmerged)
+    #57128  MambaManager drop_eagle_block cache-hit fix (limwand, unmerged;
+            disabled on v0.36.0 after #66234 and #59759)
             -> patches/mamba_eagle_drop/
-    #58040  QSA metadata graph-padding clamp (shaopeng-666, unmerged)
+    #58040  QSA metadata graph-padding clamp (shaopeng-666, unmerged;
+            disabled on v0.36.0 pending port to common/qsa_indexer.py)
             -> patches/qsa_meta_clamp/
-    #58449  QSA fused multi-step draft metadata (bilikaz, unmerged; ported
-            from the myllmbox/vllm fork commit c3f56fe)
+    #58449  QSA fused multi-step draft metadata (bilikaz, merged in v0.36.0;
+            disabled on v0.36.0 in favor of native update_draft_decode_metadata)
             -> patches/patch_qsa_fused_draft_v030.py
 
   Earlier lane backports (#47576, #55557, #57097, #57105, #58114, #58957,

@@ -4,9 +4,11 @@
 # Model: the published Lean checkpoint (marker penalty baked into the weights;
 # no serving-side suppression code). Resolve the pinned revision in the HF
 # cache by default; .env can override repository/revision or MODEL_PATH.
-# vLLM v0.32.0 (v030 lane): PLE handling, the
-# block-drop fix and FP8 KV (vllm#55557) are all native — the FP8-KV overlay
-# is gone.
+# vLLM v0.36.0 (v030 lane): PLE handling, FP8 KV (vllm#55557), fused draft
+# metadata (vllm#58449), EAGLE block-drop removal / lookahead hashes
+# (vllm#66234), and stale Mamba spec-block retirement (vllm#59759) are all
+# native. EngramConfig also adds native disk_offload in v0.36.0.
+# Note: v0.36.0 switches the default CUDA image to Python 3.14.
 #
 # Serving shape follows the topology (NODES in .env): at NODES=1 the PLE mmap
 # offload parks the ~48 GiB packed n-gram embedding table (16 heads, hashed
@@ -34,7 +36,7 @@
 # estimated 1-3 s of its ~29 s TTFT there. Overlapping it needs the ids on the
 # host without that sync first; until then the chunk cap is the guard.
 name: prod
-image: vllm/vllm-openai:v0.32.0@sha256:befccf0e7e4089aa23926bb6f887a85c0d46c2a99e6de5c5ffdf5cb7957c5b34
+image: vllm/vllm-openai:v0.36.0
 v030: true
 skip_ple_patch: true
 model_id: Olyno/Qwen3.8-Flash-Next-NVFP4-lean
@@ -96,7 +98,9 @@ mtp_num_speculative_tokens: 4
 # drops. Do not shrink below 47k without re-running bench/mtp_accept.py.
 mtp_draft_vocab: vocab/draft_vocab_en_code_47k.txt
 mtp_index_share: true
-mtp_disable_block_drop: 1
+# mtp_disable_block_drop: superseded on v0.36.0 — vllm#66234 removed
+# disable_eagle_block_drop and EAGLE block dropping in favor of lookahead
+# block hashes. engine/args.sh omits the flag on the v030 lane.
 # Block verification (Sun et al.) jointly verifies the draft block; lossless
 # w.r.t. the target distribution, gated by bench/output_gate.py.
 mtp_rejection_sample_method: block
@@ -207,9 +211,14 @@ async_scheduling: true
 # off against 64.4/24.8/5.0/5.0 on). ON: it is worth ~13% on short_code, which
 # is the row that repeats. The two knobs moved together in this A/B, so
 # attribute them separately before flipping either alone.
-qsa_fused_draft: true
+# qsa_fused_draft: superseded on v0.36.0 — vllm#58449 is merged natively as
+# QSAIndexerMetadataBuilder.update_draft_decode_metadata in
+# models/qwen4_exp/common/qsa_indexer.py (common/qsa_cache.py was removed).
+qsa_fused_draft: false
 # Clamp pre-indexer RoPE positions into the cos/sin table (fixes a CUDA-graph
-# warmup OOB read on SM121).
+# warmup OOB read on SM121). Still unchecked upstream in v0.36.0
+# qsa_prepare.py; patch_qsa_rope_clamp_v030.py needs an anchor-0 refresh and
+# live v0.36.0 verification before restarting gx10.
 qsa_rope_clamp: true
 # The QKV/gate + indexer projection merge (vllm#59533) is native in v0.32.0:
 # one GEMM per attention layer, no overlay, no toggle. Overlay-era A/B on
@@ -220,6 +229,10 @@ qsa_rope_clamp: true
 # the image table (skinny_gemm.py QWEN4_EXP_SM121_GEMM_PLANS).
 # Safetensors advises DONTNEED after each shard; RunAI sweeps shards and
 # sidecars only at load end, after its readers close. Not a loading memory cap.
+# v0.36.0 ships native record_checkpoint_files / release_checkpoint_page_cache
+# in weight_utils.py (wired for default_loader.py only, not runai_streamer).
+# patch_load_drop_cache_v030.py fails anchor 4 on v0.36.0 and needs a refresh
+# plus live v0.36.0 verification.
 load_drop_cache: true
 # Weight loader. This checkpoint holds ~300k tensors (weight + weight_scale +
 # weight_scale_2 + input_scale per expert per layer), and the per-tensor path
@@ -274,6 +287,8 @@ gdn_direct_out: false
 # verify rows only. Gate A/B (two runs): decode -3.1..-4.1% ms/step in
 # every bucket; prefill 32k/64k neutral (-0.4/-0.95%), 1k sub-second bucket
 # varies with warmup (the policy cannot touch the prefill path).
+# v0.36.0 status: anchor 7 in scheduler.py drifted and needs refresh plus live
+# verification.
 verify_width_adaptive: true
 require_idle_gpu: true
 evict_page_cache: true

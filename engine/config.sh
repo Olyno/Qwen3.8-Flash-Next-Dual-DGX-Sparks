@@ -122,7 +122,7 @@ MAMBA_SSM_CACHE_DTYPE="${MAMBA_SSM_CACHE_DTYPE:-}"
 # NVFP4 kernels require input features % 16 == 0, so replicate the encoder on each GPU.
 MM_ENCODER_TP_MODE="${MM_ENCODER_TP_MODE:-data}"
 EXTRA_VLLM_ARGS="${EXTRA_VLLM_ARGS:-}"
-# MoE backend overrides (v0.32 kernel config). Empty = vLLM auto per quant type.
+# MoE backend overrides (v0.36 kernel config). Empty = vLLM auto per quant type.
 # flashinfer_b12x only supports NVFP4, so with our mixed checkpoint the FP8
 # block-scale draft experts must be pinned separately (DRAFT_MOE_BACKEND=auto).
 MOE_BACKEND="${MOE_BACKEND:-}"
@@ -147,8 +147,8 @@ NFS_SHARE="${NFS_SHARE:-false}"
 # Optional: head ConnectX address used as the NFS server (auto-detected from IFACE).
 NFS_SERVER_IP="${NFS_SERVER_IP:-}"
 # v030 lane: qwen4_exp model-lane selector (key name is historical). The lane
-# now targets vLLM v0.32.0 — recipes set v030: true together with the v0.32.0
-# image pin; the legacy qwen3_8_flash_next lane keeps the old image.
+# now targets vLLM v0.36.0 — recipes set v030: true together with the v0.36.0
+# image tag (Python 3.14); the legacy qwen3_8_flash_next lane keeps the old image.
 V030="${V030:-false}"
 SKIP_PLE_PATCH="${SKIP_PLE_PATCH:-false}"
 # Draft-only FP8 (E4M3, per-row scale) copy of the MTP drafter's lm_head rows

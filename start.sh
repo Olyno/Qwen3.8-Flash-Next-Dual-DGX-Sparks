@@ -9,7 +9,7 @@
 #   .env                  machine identity, secrets and model/cache overrides
 #   recipes/<RECIPE>.yaml serving defaults — model, image, KV dtype, MTP, ports
 # Default boot is RECIPE=prod (the pinned published Lean checkpoint in the HF
-# cache, on the v030 lane / vLLM v0.32.0). RECIPE=mia boots the vendor
+# cache, on the v030 lane / vLLM v0.36.0). RECIPE=mia boots the vendor
 # reference recipe (stock nvidia checkpoint from the HF cache).
 #
 # Usage:

@@ -42,7 +42,7 @@
     if [[ ! -f "$PLE_ORIG" ]]; then
         info "Extracting ple_layer.py from image..."
         tmp_container=$(docker create "$IMAGE" /bin/true)
-        docker cp "$tmp_container:/usr/local/lib/python3.12/dist-packages/vllm/models/qwen3_8_flash_next/nvidia/ple_layer.py" "$PLE_ORIG"
+        docker cp "$tmp_container:${VLLM_PKG:-/usr/local/lib/python3.12/dist-packages/vllm}/models/qwen3_8_flash_next/nvidia/ple_layer.py" "$PLE_ORIG"
         docker rm "$tmp_container" >/dev/null 2>&1
         [[ -f "$PLE_ORIG" ]] || err "Failed to extract ple_layer.py from image. Is the image pulled?"
     fi
@@ -51,8 +51,8 @@
     [[ -f "$PATCHED_PLE" ]] || err "PLE patch file not found after patch_ple_layer.py"
 
     ok "PLE patch ready: $PATCHED_PLE"
-    HEAD_PLE_MOUNT="-v $PATCHED_PLE:/usr/local/lib/python3.12/dist-packages/vllm/models/qwen3_8_flash_next/nvidia/ple_layer.py:ro"
-    WORKER_PLE_MOUNT="-v /tmp/ple_layer_patched.py:/usr/local/lib/python3.12/dist-packages/vllm/models/qwen3_8_flash_next/nvidia/ple_layer.py:ro"
+    HEAD_PLE_MOUNT="-v $PATCHED_PLE:${VLLM_PKG:-/usr/local/lib/python3.12/dist-packages/vllm}/models/qwen3_8_flash_next/nvidia/ple_layer.py:ro"
+    WORKER_PLE_MOUNT="-v /tmp/ple_layer_patched.py:${VLLM_PKG:-/usr/local/lib/python3.12/dist-packages/vllm}/models/qwen3_8_flash_next/nvidia/ple_layer.py:ro"
     fi
 
     # ---------------------------------------------------------------------------

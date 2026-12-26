@@ -3,7 +3,11 @@
 #     overlays/fp8dense/*.py   -> FP8-dense loader support (only with FP8_DENSE=true)
 #     overlays/qsa_gb10/qsa.py -> QSA launch-profile override (only with QSA_PROFILE != stock)
 # ---------------------------------------------------------------------------
-VLLM_PKG=/usr/local/lib/python3.12/dist-packages/vllm
+if [[ "${V030:-false}" == "true" ]]; then
+    VLLM_PKG=/usr/local/lib/python3.14/dist-packages/vllm
+else
+    VLLM_PKG=/usr/local/lib/python3.12/dist-packages/vllm
+fi
 OVERLAY_MOUNTS=()        # head-side "-v host:container:ro"
 OVERLAY_FILES=()         # host files to scp to the worker (/tmp/vllm-overlay/<name>)
 OVERLAY_ENV=()
@@ -84,19 +88,20 @@ fi
 #     is rejected at verification, never emitted. See patches/patch_mtp_draft_vocab.py.
 # ---------------------------------------------------------------------------
 if $DO_LAUNCH && [[ "$V030" == "true" ]]; then
-    [[ "$QSA_PROFILE" == "stock" ]] || err "V030: QSA_PROFILE=$QSA_PROFILE is not supported on the vLLM 0.32 lane."
+    [[ "$QSA_PROFILE" == "stock" ]] || err "V030: QSA_PROFILE=$QSA_PROFILE is not supported on the vLLM 0.36 lane."
     if [[ "$FP8_DENSE" == "true" ]]; then
-        info "=== Step 4c: FP8-dense overlay (vLLM 0.32) ==="
+        info "=== Step 4c: FP8-dense overlay (vLLM 0.36) ==="
         # Port of overlays/fp8dense onto the qwen4_exp tree: GatedResidual and
         # the two ParallelLMHeads get quant_config so the MIXED_PRECISION
         # config's per-prefix resolution reaches the dense HC and head
-        # projections. v0.32's modelopt.py already dispatches
+        # projections. v0.36's modelopt.py already dispatches
         # FP8_PER_CHANNEL_PER_TOKEN / FP8_PB_WO natively (LINEAR_ALGOS +
         # resolve()), so its only delta is the "model." prefix candidate the
-        # text-only entry point needs. All four diffs apply to the stock
-        # extracted files. MTP_DRAFT_VOCAB / FP8_DRAFT_HEAD are refused in
-        # Step 4e: their reduced head assumes a BF16 draft lm_head and this
-        # checkpoint's draft head is FP8.
+        # text-only entry point needs. MTP_DRAFT_VOCAB / FP8_DRAFT_HEAD are
+        # refused in Step 4e: their reduced head assumes a BF16 draft lm_head
+        # and this checkpoint's draft head is FP8.
+        # Note: on v0.36.0, modelopt.diff applies cleanly while model.diff,
+        # hyperconnection.diff, and mtp.diff fail git apply and need rebasing.
         FD="$SCRIPT_DIR/overlays/fp8dense_v030"
         NVIDIA_V030="$VLLM_PKG/models/qwen4_exp/nvidia"
         mkdir -p "$FD/orig"
@@ -113,27 +118,10 @@ if $DO_LAUNCH && [[ "$V030" == "true" ]]; then
         done
         ok "FP8-dense overlay (v030): 4 files"
     fi
-    info "=== Step 4c: Mamba drop_eagle_block cache-hit fix (vllm#57128, vLLM 0.32) ==="
-    # Backport of vllm#57128 (patches/mamba_eagle_drop/): MambaManager's
-    # find_longest_cache_hit accepted drop_eagle_block but never acted on it,
-    # so with GDN + MTP + prefix caching the most recent matched block (state
-    # possibly written over rejected draft positions) stayed reachable through
-    # the prefix cache — silent wrong outputs. Both search branches now skip
-    # the first (most recent) checkpoint found and keep scanning for an older,
-    # committed one; kv_cache_coordinator gets the matching comment fix.
-    # Correctness fix, so no toggle.
-    MD="$SCRIPT_DIR/patches/mamba_eagle_drop"
-    mkdir -p "$MD/orig"
-    extract_from_image "$VLLM_PKG/v1/core/single_type_kv_cache_manager.py" \
-                       "$MD/orig/single_type_kv_cache_manager.py"
-    extract_from_image "$VLLM_PKG/v1/core/kv_cache_coordinator.py" \
-                       "$MD/orig/kv_cache_coordinator.py"
-    python3 "$MD/apply_patch.py" || err "mamba_eagle_drop apply_patch.py failed"
-    add_overlay "$MD/single_type_kv_cache_manager_v030.py" \
-                "$VLLM_PKG/v1/core/single_type_kv_cache_manager.py"
-    add_overlay "$MD/kv_cache_coordinator_v030.py" \
-                "$VLLM_PKG/v1/core/kv_cache_coordinator.py"
-    [[ "$VLLM_QSA_DET_TOPK" == "1" || "$VLLM_MOE_DET_FINALIZE" == "1" ]] && err "V030: the determinism knobs are not ported to vLLM 0.32."
+    # mamba_eagle_drop (vllm#57128) is superseded on vLLM v0.36.0:
+    # vllm#66234 removed EAGLE block dropping (drop_eagle_block) in favor of
+    # lookahead block hashes, and vllm#59759 retired stale Mamba spec blocks.
+    [[ "$VLLM_QSA_DET_TOPK" == "1" || "$VLLM_MOE_DET_FINALIZE" == "1" ]] && err "V030: the determinism knobs are not ported to vLLM 0.36."
     if [[ "$PLE_OFFLOAD" == "true" ]]; then
         info "=== Step 4c: PLE mmap offload (vLLM 0.32) ==="
         # v0.32's PLE CPU offload parks the table in pinned anonymous host
@@ -181,43 +169,14 @@ if $DO_LAUNCH && [[ "$V030" == "true" ]]; then
         fi
     fi
     if [[ "$QSA_FUSED_DRAFT" == "true" ]]; then
-        info "=== Step 4c: QSA fused multi-step draft metadata (vLLM 0.32) ==="
-        # Port of myllmbox/vllm@c3f56fe (the code proposed upstream as
-        # vllm#58449, patches/patch_qsa_fused_draft_v030.py): stock v0.32
-        # rebuilds attention metadata for the whole model between MTP draft
-        # steps because the QSA builder never opted into the speculator's
-        # in-place update; the overlay re-launches the builder's own metadata
-        # kernel on its persistent buffers instead.
-        [[ "$MTP_NUM_SPECULATIVE_TOKENS" -gt 1 ]] || err "qsa_fused_draft needs MTP_NUM_SPECULATIVE_TOKENS > 1 (with k <= 1 there is no inter-draft-step rebuild to fuse)."
-        mkdir -p "$SCRIPT_DIR/patches/v030_qsa_fused/orig"
-        extract_from_image "$VLLM_PKG/models/qwen4_exp/common/qsa_cache.py" \
-                           "$SCRIPT_DIR/patches/v030_qsa_fused/orig/qsa_cache.py"
-        python3 "$SCRIPT_DIR/patches/patch_qsa_fused_draft_v030.py" || err "patch_qsa_fused_draft_v030.py failed"
-        # qsa_cache.py is NOT mounted here: the qsa_meta_clamp block below
-        # re-patches this output with the vllm#58040 graph-padding clamp and
-        # mounts the result (the two patches touch non-overlapping regions).
-        OVERLAY_ENV+=("-e VLLM_QSA_FUSED_DRAFT=1")
+        err "qsa_fused_draft is superseded on vLLM v0.36.0 (vllm#58449 merged natively as update_draft_decode_metadata in models/qwen4_exp/common/qsa_indexer.py; common/qsa_cache.py was removed). Set qsa_fused_draft: false."
     fi
-    info "=== Step 4c: QSA metadata graph-padding clamp (vllm#58040, vLLM 0.32) ==="
-    # Backport of vllm#58040 (patches/qsa_meta_clamp/): CUDA-graph capture
-    # pads query_start_loc_cpu[-1] past num_actual_tokens while the QSA
-    # metadata buffers hold only real tokens, so a padded decode step
-    # read/wrote past those buffers. Both metadata builders (and, with
-    # QSA_FUSED_DRAFT=true, the fused-draft inline call arg + recorded
-    # metadata field) now clamp the mapped count to num_actual_tokens.
-    # Correctness fix, so no toggle. With QSA_FUSED_DRAFT=true the input is
-    # the fused-draft overlay output above; otherwise the stock file (the
-    # clamped regions are identical in both flavors). Mounts the result.
-    QC="$SCRIPT_DIR/patches/qsa_meta_clamp"
-    mkdir -p "$QC/orig"
-    extract_from_image "$VLLM_PKG/models/qwen4_exp/common/qsa_cache.py" "$QC/orig/qsa_cache_stock.py"
-    if [[ "$QSA_FUSED_DRAFT" == "true" ]]; then
-        cp "$SCRIPT_DIR/patches/v030_qsa_fused/qsa_cache_v030.py" "$QC/orig/qsa_cache.py"
-    else
-        cp "$QC/orig/qsa_cache_stock.py" "$QC/orig/qsa_cache.py"
-    fi
-    python3 "$QC/apply_patch.py" || err "qsa_meta_clamp apply_patch.py failed"
-    add_overlay "$QC/qsa_cache_v030.py" "$VLLM_PKG/models/qwen4_exp/common/qsa_cache.py"
+    # qsa_meta_clamp (vllm#58040) targeted models/qwen4_exp/common/qsa_cache.py,
+    # which was removed in v0.36.0 and consolidated into common/qsa_indexer.py.
+    # The Triton metadata kernel now reads num_mapped_tokens on-device, while the
+    # eager fallback in qsa_indexer.py still uses query_start_loc_cpu[-1]
+    # unclamped. Re-target before relying on the eager fallback path.
+    warn "qsa_meta_clamp (vllm#58040) skipped on v0.36.0: common/qsa_cache.py moved to common/qsa_indexer.py (needs port for eager fallback)."
     if [[ "$QSA_ROPE_CLAMP" == "true" ]]; then
         info "=== Step 4c: QSA prepare RoPE clamp (vLLM 0.32) ==="
         # The clamp (myllmbox/vllm@9ff17c0) retargeted to v0.32's fused
