@@ -990,24 +990,28 @@ PREFETCH_METHODS = '''    def _ple_prefill_touch(self, ids: list) -> bool:
 EDITS_COMMON = [
     (
         "from abc import ABC, abstractmethod\n",
-        "import ctypes\nimport hashlib\nimport json\nimport mmap\nimport os\n"
+        "import ctypes\nimport hashlib\nimport json\nimport os\n"
         "from abc import ABC, abstractmethod\n"
         "from concurrent.futures import ThreadPoolExecutor\n"
         "from vllm.config import get_current_vllm_config\n",
     ),
     (
-        "    requires_device_loading: bool = False\n",
-        "    requires_device_loading: bool = False\n"
-        "\n"
         "    def process_weights_after_loading(self, layer: nn.Module) -> None:\n"
+        "        \"\"\"Bind embedding views to the final table storage.\"\"\"\n"
+        "        if (\n"
+        "            isinstance(layer, Qwen4ExpPLEPinnedHostEmbedding)\n"
+        "            and is_weights_pre_processed()\n"
+        "        ):\n",
+        "    def process_weights_after_loading(self, layer: nn.Module) -> None:\n"
+        "        \"\"\"Bind embedding views to the final table storage.\"\"\"\n"
         "        commit = getattr(layer, \"commit_mmap_table\", None)\n"
         "        if commit is not None:\n"
-        "            commit()\n",
-    ),
-    (
-        "            raise ValueError(\"FP8 PLE checkpoint is missing its global scale\")\n",
-        "            raise ValueError(\"FP8 PLE checkpoint is missing its global scale\")\n"
-        "        super().process_weights_after_loading(layer)\n",
+        "            commit()\n"
+        "        if (\n"
+        "            isinstance(layer, Qwen4ExpPLEPinnedHostEmbedding)\n"
+        "            and is_weights_pre_processed()\n"
+        "            and getattr(layer, \"_mmap_path\", None) is None\n"
+        "        ):\n",
     ),
     (
         "class Qwen4ExpPLEPinnedHostEmbedding(Qwen4ExpPLEEmbedding):\n",
@@ -1025,12 +1029,18 @@ EDITS_COMMON = [
         "            raise RuntimeError(\"Engram CPU offload requires UVA support\")\n",
     ),
     (
-        "        self._uva_weight = get_accelerator_view_from_cpu_tensor(self.weight)\n"
-        "        self._row_bytes = self.embedding_dim * self.weight.element_size()\n"
-        "        self._block_d = triton.next_power_of_2(self._row_bytes)\n"
+        "        if not self.weight.is_meta:\n"
+        "            self._uva_weight = current_platform.get_accelerator_view_from_cpu_tensor(\n"
+        "                self.weight\n"
+        "            )\n"
         "        self._prefetch_stream: torch.cuda.Stream | None = None\n",
         "        if self._mmap_path is None:\n"
-        "            self._uva_weight = get_accelerator_view_from_cpu_tensor(self.weight)\n"
+        "            if not self.weight.is_meta:\n"
+        "                self._uva_weight = current_platform.get_accelerator_view_from_cpu_tensor(\n"
+        "                    self.weight\n"
+        "                )\n"
+        "            else:\n"
+        "                self._uva_weight = None\n"
         "        else:\n"
         "            self._uva_weight = None\n"
         "            logger.info(\n"
@@ -1058,7 +1068,7 @@ EDITS_COMMON = [
         "                        self._prefetch_rows,\n"
         "                        self._num_ngram_heads,\n"
         "                        self.embedding_dim,\n"
-        "                        dtype=self.weight.dtype,\n"
+        "                        dtype=self.embedding_method.lookup_dtype(self),\n"
         "                        device=self._uva_weight.device,\n"
         "                    )\n",
         "                    self._prefetch_stream = torch.cuda.Stream(\n"
@@ -1068,14 +1078,12 @@ EDITS_COMMON = [
         "                        self._prefetch_rows,\n"
         "                        self._num_ngram_heads,\n"
         "                        self.embedding_dim,\n"
-        "                        dtype=self.weight.dtype,\n"
+        "                        dtype=self.embedding_method.lookup_dtype(self),\n"
         "                        device=self._lookup_device,\n"
         "                    )\n",
     ),
     (
-        "        \"\"\"Allocate the complete PLE weight directly in pinned CPU memory.\"\"\"\n"
-        "        return torch.empty(\n",
-        "        \"\"\"Allocate the complete PLE weight directly in pinned CPU memory.\"\"\"\n"
+        "        table = _registered_host_table(num_embeddings, embedding_dim, dtype)\n",
         "        if self._mmap_path is not None:\n"
         "            self._mmap_fingerprint = _ple_mmap_fingerprint(\n"
         "                self._mmap_identity, (num_embeddings, embedding_dim), dtype\n"
@@ -1087,7 +1095,7 @@ EDITS_COMMON = [
         "                self._mmap_fingerprint,\n"
         "            )\n"
         "            return weight\n"
-        "        return torch.empty(\n",
+        "        table = _registered_host_table(num_embeddings, embedding_dim, dtype)\n",
     ),
     (
         "        self._num_ngram_heads = num_ngram_heads\n"
@@ -1152,8 +1160,9 @@ EDITS_COMMON = [
         "        embeddings = self._lookup(gathered_ids)\n",
     ),
     (
-        "            _lookup_ple_embedding_from_pinned_kernel[(flat_ids.numel(),)](\n"
-        "                self._uva_weight,\n",
+        "        if flat_ids.numel():\n"
+        "            self.embedding_method.lookup_from_pinned(self, flat_ids, output)\n",
+        "        if flat_ids.numel():\n"
         "            if self._uva_weight is None:\n"
         "                if self._staged_lookup:\n"
         "                    # The pinned staging buffer already holds this\n"
@@ -1171,8 +1180,7 @@ EDITS_COMMON = [
         "                    BLOCK_B=self._block_b,\n"
         "                )\n"
         "                return output\n"
-        "            _lookup_ple_embedding_from_pinned_kernel[(flat_ids.numel(),)](\n"
-        "                self._uva_weight,\n",
+        "            self.embedding_method.lookup_from_pinned(self, flat_ids, output)\n",
     ),
     (
         "        prefetch_stream = self._prefetch_stream\n"
@@ -1412,18 +1420,9 @@ EDITS_NVIDIA = [
         "from ..common.ops.ple import ple_ngram_ids\n",
     ),
     (
-        "    \"Qwen4ExpNGramEmbedding\",\n"
-        "]\n"
-        "\n"
-        "\n"
         "class Qwen4ExpNGramEmbedding(nn.Module):\n",
-        "    \"Qwen4ExpNGramEmbedding\",\n"
-        "]\n"
-        "\n"
-        + STAGED_NVIDIA_HOOK
-        + "\n"
-        "\n"
-        "\n"
+        STAGED_NVIDIA_HOOK
+        + "\n\n\n"
         "class Qwen4ExpNGramEmbedding(nn.Module):\n",
     ),
     (
@@ -1451,22 +1450,28 @@ EDITS_NVIDIA = [
         "        \"\"\"Load hash buffers and checkpoint-split embedding rows.\"\"\"\n",
     ),
     (
-        "                embedding.weight.weight_loader(\n"
-        "                    embedding.weight,\n"
-        "                    loaded_weight,\n"
-        "                    checkpoint_start=checkpoint_start,\n"
-        "                )\n",
-        "                if getattr(embedding, \"_mmap_path\", None) is not None:\n"
-        "                    embedding._mmap_shards.add(shard_index)\n"
-        "                    embedding._mmap_expected_shards = (\n"
-        "                        embedding.org_vocab_size + shard_size - 1\n"
-        "                    ) // shard_size\n"
-        "                if not getattr(embedding, \"_mmap_ready\", False):\n"
-        "                    embedding.weight.weight_loader(\n"
-        "                        embedding.weight,\n"
+        "                    parameter.weight_loader(\n"
+        "                        parameter,\n"
         "                        loaded_weight,\n"
         "                        checkpoint_start=checkpoint_start,\n"
         "                    )\n",
+        "                    if (\n"
+        "                        suffix == \"weight\"\n"
+        "                        and getattr(embedding, \"_mmap_path\", None) is not None\n"
+        "                    ):\n"
+        "                        embedding._mmap_shards.add(shard_index)\n"
+        "                        embedding._mmap_expected_shards = (\n"
+        "                            embedding.org_vocab_size + shard_size - 1\n"
+        "                        ) // shard_size\n"
+        "                    if not (\n"
+        "                        suffix == \"weight\"\n"
+        "                        and getattr(embedding, \"_mmap_ready\", False)\n"
+        "                    ):\n"
+        "                        parameter.weight_loader(\n"
+        "                            parameter,\n"
+        "                            loaded_weight,\n"
+        "                            checkpoint_start=checkpoint_start,\n"
+        "                        )\n",
     ),
 ]
 

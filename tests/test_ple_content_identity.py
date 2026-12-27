@@ -117,15 +117,18 @@ class PleContentIdentity(unittest.TestCase):
         source = (
             "def load(self, weights):\n"
             "    embedding = self.ngram_embedding\n"
+            "    parameter = embedding.weight\n"
+            "    suffix = 'weight'\n"
             "    shard_size = 2\n"
             "    for shard_index, loaded_weight in weights:\n"
             "        checkpoint_start = shard_index * shard_size\n"
             "        if True:\n"
-            "                embedding.weight.weight_loader(\n"
-            "                    embedding.weight,\n"
-            "                    loaded_weight,\n"
-            "                    checkpoint_start=checkpoint_start,\n"
-            "                )\n"
+            "                if True:\n"
+            "                    parameter.weight_loader(\n"
+            "                        parameter,\n"
+            "                        loaded_weight,\n"
+            "                        checkpoint_start=checkpoint_start,\n"
+            "                    )\n"
         )
         edit = next(edit for edit in self.patcher.EDITS_NVIDIA
                     if "checkpoint_start=checkpoint_start" in edit[0])
