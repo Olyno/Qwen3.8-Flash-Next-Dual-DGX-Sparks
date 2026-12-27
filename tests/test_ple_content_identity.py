@@ -299,6 +299,26 @@ class PleContentIdentity(unittest.TestCase):
         self.assertEqual(sum(call[2] for call in dropped), expected)
         self.assertTrue(all(0 < call[2] <= 8 << 20 for call in dropped))
 
+    def test_wrapper_prefix_mismatch_matches_same_layer_only(self):
+        ckpt_prefix = "model.language_model.layers.1.ple.ple_embedding.ngram_embedding"
+        ckpt_parent = ckpt_prefix.rsplit(".", 1)[0]
+        runtime_prefix = "language_model.model.layers.1.ple.ple_embedding.ngram_embedding"
+        wrong_layer = "language_model.model.layers.0.ple.ple_embedding.ngram_embedding"
+        self.tensors = {
+            "model.language_model.layers.1.mlp.experts.0.weight": ("U8", [13], b"expert-values"),
+            ckpt_prefix + ".shard_0.weight": ("U8", [2, 2], b"abcd"),
+            ckpt_prefix + ".weight_scale": ("F32", [], b"\x00\x00\x80\x3f"),
+            ckpt_parent + ".layer_multipliers": ("I64", [1], b"\x01" + b"\x00" * 7),
+            ckpt_parent + ".ngram_heads_offsets": ("I64", [1], b"\x00" * 8),
+            ckpt_parent + ".ngram_heads_vocab_sizes": ("I64", [1], b"\x02" + b"\x00" * 7),
+        }
+        self.write_checkpoint()
+        ident_runtime = self.ns["_ple_checkpoint_identity"](runtime_prefix)
+        ident_ckpt = self.ns["_ple_checkpoint_identity"](ckpt_prefix)
+        self.assertEqual(ident_runtime, ident_ckpt)
+        with self.assertRaisesRegex(RuntimeError, "no PLE weight payloads"):
+            self.ns["_ple_checkpoint_identity"](wrong_layer)
+
 
 if __name__ == "__main__":
     unittest.main()

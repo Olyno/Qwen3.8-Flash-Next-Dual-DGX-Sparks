@@ -502,14 +502,29 @@ def _ple_checkpoint_identity(prefix: str) -> dict:
     """Hash actual PLE payload ranges, never a path or a claimed manifest hash."""
     try:
         root = _ple_checkpoint_root()
-        parent = prefix.rsplit(".", 1)[0]
+
+        def canonical(name: str) -> str:
+            for head in (
+                "language_model.model.",
+                "model.language_model.",
+                "language_model.",
+                "model.",
+            ):
+                if name.startswith(head):
+                    return name[len(head) :]
+            return name
+
+        canon_prefix = canonical(prefix)
+        canon_parent = canon_prefix.rsplit(".", 1)[0]
+        canon_aux = {
+            canon_parent + ".layer_multipliers",
+            canon_parent + ".ngram_heads_offsets",
+            canon_parent + ".ngram_heads_vocab_sizes",
+        }
 
         def relevant(name):
-            return name.startswith(prefix + ".") or name in {
-                parent + ".layer_multipliers",
-                parent + ".ngram_heads_offsets",
-                parent + ".ngram_heads_vocab_sizes",
-            }
+            canon = canonical(name)
+            return canon.startswith(canon_prefix + ".") or canon in canon_aux
 
         index_path = os.path.join(root, "model.safetensors.index.json")
         indexed = os.path.isfile(index_path)
@@ -539,7 +554,7 @@ def _ple_checkpoint_identity(prefix: str) -> dict:
                 raise ValueError(f"checkpoint shard escapes model directory: {filename}")
             with open(path, "rb", buffering=0) as handle:
                 before = os.fstat(handle.fileno())
-                os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
+                os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_SEQUENTIAL)
                 raw_size = handle.read(8)
                 if len(raw_size) != 8:
                     raise ValueError(f"truncated safetensors header: {filename}")
@@ -613,8 +628,10 @@ def _ple_checkpoint_identity(prefix: str) -> dict:
                 ) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
                     raise ValueError(f"checkpoint changed while hashing: {filename}")
         if not any(
-            name.startswith(prefix + ".shard_") and name.endswith(".weight")
-            or name == prefix + ".weight" for name in records
+            (canon := canonical(name)).startswith(canon_prefix + ".shard_")
+            and canon.endswith(".weight")
+            or canon == canon_prefix + ".weight"
+            for name in records
         ):
             raise ValueError(f"no PLE weight payloads for {prefix}")
         content = json.dumps(
@@ -678,7 +695,10 @@ def _ple_mmap_open(
         if os.path.exists(sidecar):
             os.unlink(sidecar)
             _ple_fsync_dir(os.path.dirname(path))
-        with open(path, "ab") as handle:
+        # Truncate to zero first ("wb") so rebuilding never faults in old
+        # cold 4 KiB blocks for read-for-ownership (measured 19.8 MB/s QD=1
+        # on an existing 48 GiB table vs >4 GB/s on fresh extents).
+        with open(path, "wb") as handle:
             handle.truncate(nbytes)
     # Unified-memory page-cache hygiene (one switch, VLLM_PLE_MMAP_ADVICE;
     # idea credit NVIDIA/flare-local-inference@5dd6769 host_memory.py).
@@ -686,14 +706,15 @@ def _ple_mmap_open(
     # default advice the kernel reads ahead around the sparse n-gram rows
     # and that readahead comes out of the same pool the GPU allocates from
     # on GB10. The fd stays open for the table's lifetime so the eager-path
-    # warm reads reuse it. The mmap itself is governed by madvise, not
-    # fadvise, so both are set: fadvise for fd reads, MADV_RANDOM for faults.
+    # warm reads reuse it. Apply MADV_RANDOM now when reusing a ready table;
+    # when rebuilding, defer it until commit_mmap_table() so sequential
+    # shard writes do not take random-advice fault penalties.
     read_fd = os.open(path, os.O_RDONLY)
     advice = _ple_advice_value()
-    if advice:
+    if advice and ready:
         os.posix_fadvise(read_fd, 0, nbytes, os.POSIX_FADV_RANDOM)
     raw = torch.from_file(path, shared=True, size=nbytes, dtype=torch.uint8)
-    if advice:
+    if advice and ready:
         libc = ctypes.CDLL("libc.so.6", use_errno=True)
         start = raw.data_ptr() & ~(mmap.PAGESIZE - 1)
         length = raw.data_ptr() + nbytes - start
@@ -709,6 +730,10 @@ def _ple_mmap_commit(path: str, weight: torch.Tensor, fingerprint: dict) -> None
     libc = ctypes.CDLL("libc.so.6", use_errno=True)
     if libc.msync(ctypes.c_void_p(start), ctypes.c_size_t(length), 4):
         raise OSError(ctypes.get_errno(), f"msync failed for {path}")
+    advice = _ple_advice_value()
+    if advice:
+        rc = libc.madvise(ctypes.c_void_p(start), ctypes.c_size_t(length), advice)
+        logger.info("PLE mmap %s: madvise(%d) rc=%d", path, advice, rc)
     sidecar = _ple_mmap_sidecar(path)
     with open(sidecar + ".tmp", "w") as handle:
         json.dump(fingerprint, handle)
@@ -1117,6 +1142,9 @@ EDITS_COMMON = [
         "            )\n"
         "            return\n"
         "        _ple_mmap_commit(self._mmap_path, self.weight, self._mmap_fingerprint)\n"
+        "        if self._mmap_fd is not None and _ple_advice_value():\n"
+        "            nbytes = self.weight.numel() * self.weight.element_size()\n"
+        "            os.posix_fadvise(self._mmap_fd, 0, nbytes, os.POSIX_FADV_RANDOM)\n"
         "        self._mmap_ready = True\n"
         "        logger.info(\"PLE %s: built persistent table\", self._mmap_path)\n"
         "\n"
