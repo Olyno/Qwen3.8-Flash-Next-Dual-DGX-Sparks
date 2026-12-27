@@ -83,7 +83,7 @@ PUBLISH_ANCHOR = """\
 """
 ACCEPT_ANCHOR = """\
                 num_accepted = max(len(generated_token_ids) - num_sampled, 0)
-                num_rejected = num_draft_tokens - num_accepted
+                num_rejected = len(scheduled_spec_token_ids) - num_accepted
 """
 END_ANCHOR = """\
             eco.scheduler_stats = stats

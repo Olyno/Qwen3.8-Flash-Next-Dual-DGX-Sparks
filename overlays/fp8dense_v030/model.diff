@@ -1,6 +1,6 @@
 --- files/overlay/model.py.orig
 +++ files/overlay/model.py
-@@ -266,10 +266,12 @@
+@@ -355,10 +355,12 @@
          self.attn_hyper_connection = GatedResidual(
              hc_config,
              prefix=maybe_prefix(prefix, "attn_hyper_connection"),
@@ -13,7 +13,7 @@
          )
  
      def forward(
-@@ -434,6 +436,7 @@
+@@ -564,6 +566,7 @@
                  hc_config,
                  use_combine=False,
                  prefix=maybe_prefix(prefix, "hyper_connection_mixer"),
@@ -21,11 +21,3 @@
              )
          else:
              self.hyper_connection_mixer = None
-@@ -674,6 +677,7 @@
-         self.lm_head = ParallelLMHead(
-             config.vocab_size,
-             config.hidden_size,
-+            quant_config=vllm_config.quant_config,  # [fp8dense overlay]
-             prefix=maybe_prefix(prefix, "lm_head"),
-         )
-         self.logits_processor = LogitsProcessor(config.vocab_size)

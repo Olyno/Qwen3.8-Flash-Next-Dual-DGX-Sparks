@@ -7,9 +7,10 @@
 # checkpoint fits one Spark at TP=1. mtp_draft_vocab is omitted on purpose:
 # the reduced draft head assumes a BF16 draft lm_head and this checkpoint's
 # draft head is FP8 (engine/patches.sh refuses the combination).
-# v0.36.0 status: modelopt.diff applies cleanly, while model.diff,
-# hyperconnection.diff and mtp.diff fail git apply and need rebasing plus live
-# v0.36.0 verification before use.
+# v0.36.0 status: all four overlays (modelopt, model, hyperconnection, mtp)
+# apply cleanly against v0.36.0 (target lm_head quant_config is upstream and
+# MTP shares the target lm_head via load_eagle_model). Live v0.36.0 boot
+# verification pending.
 name: fp8
 image: vllm/vllm-openai:v0.36.0
 v030: true

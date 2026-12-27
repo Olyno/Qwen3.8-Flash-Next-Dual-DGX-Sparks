@@ -276,6 +276,29 @@ def _fp8_get_top_tokens(get_top_tokens: str) -> str:
     return get_top_tokens.replace(GTT_BF16_ONLY, GTT_FP8)
 
 
+def _lazy_attach_snippet(fp8: bool) -> str:
+    attach = "            _attach_draft_vocab(self)\n"
+    if fp8:
+        attach += "            _attach_fp8_draft_head(self)\n"
+    return (
+        "        if (\n"
+        '            not getattr(self, "_draft_head_attached", False)\n'
+        "            and self.lm_head is not None\n"
+        "            and not torch.cuda.is_current_stream_capturing()\n"
+        "        ):\n"
+        + attach
+        + "            self._draft_head_attached = True\n"
+    )
+
+
+def _with_lazy_attach(get_top_tokens: str, fp8: bool) -> str:
+    marker = '        """\n'
+    if get_top_tokens.count(marker) != 1:
+        sys.exit("mtp_v030_patched: shared GET_TOP_TOKENS docstring drifted; "
+                 "rebase the lazy-attach guard against patch_mtp_draft_vocab.py")
+    return get_top_tokens.replace(marker, marker + _lazy_attach_snippet(fp8), 1)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--fp8", action="store_true",
@@ -289,14 +312,19 @@ def main() -> None:
     draft_vocab_block, get_top_tokens = _blocks()
     if args.fp8:
         get_top_tokens = _fp8_get_top_tokens(get_top_tokens)
+    # On v0.36.0 Qwen4ExpMTP.lm_head is installed from the target by
+    # load_eagle_model() after load_weights(), so attach lazily on the first
+    # eager get_top_tokens() call as well.
+    get_top_tokens = _with_lazy_attach(get_top_tokens, args.fp8)
     edits = [
         ("import torch\nfrom torch import nn\n", "import os\n\nimport torch\nfrom torch import nn\n"),
-        ("from vllm.distributed import get_pp_group\n",
-         "from vllm.distributed import get_pp_group\n"
+        ("from vllm.config import VllmConfig, replace, set_current_vllm_config\n",
+         "from vllm.config import VllmConfig, replace, set_current_vllm_config\n"
          + ("from vllm.distributed import (\n"
+            "    get_pp_group,\n"
             "    get_tensor_model_parallel_world_size,\n"
             "    get_tp_group,\n"
-            ")\n" if args.fp8 else "")
+            ")\n" if args.fp8 else "from vllm.distributed import get_pp_group\n")
          + "from vllm.distributed.communication_op import tensor_model_parallel_all_gather\n"
          "from vllm.logger import init_logger\n"),
         ("\nclass Qwen4ExpMultiTokenPredictor(nn.Module):\n",
@@ -306,8 +334,10 @@ def main() -> None:
         (LOGITS_STOCK_LINE, LOGITS_STOCK_LINE + get_top_tokens),
         ("        return loader.load_weights(remap_weight_names(), mapper=mapper)\n",
          "        loaded = loader.load_weights(remap_weight_names(), mapper=mapper)\n"
-         "        _attach_draft_vocab(self)\n"
-         + ("        _attach_fp8_draft_head(self)\n" if args.fp8 else "")
+         "        if self.lm_head is not None:\n"
+         "            _attach_draft_vocab(self)\n"
+         + ("            _attach_fp8_draft_head(self)\n" if args.fp8 else "")
+         + "            self._draft_head_attached = True\n"
          + "        return loaded\n"),
     ]
     for i, (old, new) in enumerate(edits):

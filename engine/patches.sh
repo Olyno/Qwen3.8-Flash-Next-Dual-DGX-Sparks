@@ -100,8 +100,10 @@ if $DO_LAUNCH && [[ "$V030" == "true" ]]; then
         # text-only entry point needs. MTP_DRAFT_VOCAB / FP8_DRAFT_HEAD are
         # refused in Step 4e: their reduced head assumes a BF16 draft lm_head
         # and this checkpoint's draft head is FP8.
-        # Note: on v0.36.0, modelopt.diff applies cleanly while model.diff,
-        # hyperconnection.diff, and mtp.diff fail git apply and need rebasing.
+        # Note: on v0.36.0, modelopt.diff applies cleanly as-is; model.diff,
+        # hyperconnection.diff, and mtp.diff are rebased onto v0.36.0
+        # (target lm_head quant_config is upstream and MTP shares the target
+        # lm_head via load_eagle_model).
         FD="$SCRIPT_DIR/overlays/fp8dense_v030"
         NVIDIA_V030="$VLLM_PKG/models/qwen4_exp/nvidia"
         mkdir -p "$FD/orig"

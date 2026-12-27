@@ -162,19 +162,19 @@ def multi_thread_safetensors_weights_iterator(
 """
 RUNAI_OLD = """\
         for name, tensor in tensor_iter:
-            yield name, tensor.clone()
+            yield name, tensor if owned else tensor.clone()
 
 
-def fastsafetensors_weights_iterator(
+@contextmanager
 """
 RUNAI_NEW = """\
         for name, tensor in tensor_iter:
-            yield name, tensor.clone()
+            yield name, tensor if owned else tensor.clone()
 
     _fadvise_dontneed_load_end(hf_weights_files)
 
 
-def fastsafetensors_weights_iterator(
+@contextmanager
 """
 HUNKS = ((HELPER_OLD, HELPER_NEW), (EAGER_OLD, EAGER_NEW),
          (TORCHAO_OLD, TORCHAO_NEW), (LAZY_OLD, LAZY_NEW),

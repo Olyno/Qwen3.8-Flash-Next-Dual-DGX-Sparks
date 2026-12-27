@@ -217,8 +217,8 @@ async_scheduling: true
 qsa_fused_draft: false
 # Clamp pre-indexer RoPE positions into the cos/sin table (fixes a CUDA-graph
 # warmup OOB read on SM121). Still unchecked upstream in v0.36.0
-# qsa_prepare.py; patch_qsa_rope_clamp_v030.py needs an anchor-0 refresh and
-# live v0.36.0 verification before restarting gx10.
+# qsa_prepare.py (_load_cos_sin + inline main-attention RoPE);
+# patch_qsa_rope_clamp_v030.py is re-anchored for v0.36.0.
 qsa_rope_clamp: true
 # The QKV/gate + indexer projection merge (vllm#59533) is native in v0.32.0:
 # one GEMM per attention layer, no overlay, no toggle. Overlay-era A/B on
@@ -231,8 +231,7 @@ qsa_rope_clamp: true
 # sidecars only at load end, after its readers close. Not a loading memory cap.
 # v0.36.0 ships native record_checkpoint_files / release_checkpoint_page_cache
 # in weight_utils.py (wired for default_loader.py only, not runai_streamer).
-# patch_load_drop_cache_v030.py fails anchor 4 on v0.36.0 and needs a refresh
-# plus live v0.36.0 verification.
+# patch_load_drop_cache_v030.py is re-anchored for v0.36.0's owned-buffer yield.
 load_drop_cache: true
 # Weight loader. This checkpoint holds ~300k tensors (weight + weight_scale +
 # weight_scale_2 + input_scale per expert per layer), and the per-tensor path
@@ -287,8 +286,7 @@ gdn_direct_out: false
 # verify rows only. Gate A/B (two runs): decode -3.1..-4.1% ms/step in
 # every bucket; prefill 32k/64k neutral (-0.4/-0.95%), 1k sub-second bucket
 # varies with warmup (the policy cannot touch the prefill path).
-# v0.36.0 status: anchor 7 in scheduler.py drifted and needs refresh plus live
-# verification.
+# v0.36.0 status: re-anchored onto len(scheduled_spec_token_ids) - num_accepted.
 verify_width_adaptive: true
 require_idle_gpu: true
 evict_page_cache: true

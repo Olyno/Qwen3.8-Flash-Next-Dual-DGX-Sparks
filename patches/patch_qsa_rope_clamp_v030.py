@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 IMPORT_OLD = """\
 import torch
 
+from vllm.platforms import current_platform
 from vllm.triton_utils import tl, triton
 """
 IMPORT_NEW = """\
@@ -48,31 +49,46 @@ import os
 
 import torch
 
+from vllm.platforms import current_platform
 from vllm.triton_utils import tl, triton
 """
 NORM_ROPE_OLD = """\
+@triton.jit
+def _load_cos_sin(
+    pos_t,
+    pos_h,
+    pos_w,
+    cos_sin_ptr,
+    cos_sin_stride,
+    QUARTER: tl.constexpr,
     IS_MROPE: tl.constexpr,
     MROPE_H: tl.constexpr,
     MROPE_W: tl.constexpr,
 ):
-    \"\"\"Apply Gemma RMSNorm and selected-axis NeoX RoPE to register rows.\"\"\"
-    TILE_T: tl.constexpr = x.shape[0]
+    TILE_T: tl.constexpr = pos_t.shape[0]
 """
 NORM_ROPE_NEW = """\
+@triton.jit
+def _load_cos_sin(
+    pos_t,
+    pos_h,
+    pos_w,
+    cos_sin_ptr,
+    cos_sin_stride,
+    QUARTER: tl.constexpr,
     IS_MROPE: tl.constexpr,
     MROPE_H: tl.constexpr,
     MROPE_W: tl.constexpr,
     CLAMP_POS: tl.constexpr,
     MAX_POS: tl.constexpr,
 ):
-    \"\"\"Apply Gemma RMSNorm and selected-axis NeoX RoPE to register rows.\"\"\"
     if CLAMP_POS:
         # CUDA-graph warmup feeds dummy positions beyond the cos/sin table;
         # stock loads cos_sin[pos] unchecked, an IMA on SM121 (GB10).
         pos_t = tl.minimum(tl.maximum(pos_t, 0), MAX_POS)
         pos_h = tl.minimum(tl.maximum(pos_h, 0), MAX_POS)
         pos_w = tl.minimum(tl.maximum(pos_w, 0), MAX_POS)
-    TILE_T: tl.constexpr = x.shape[0]
+    TILE_T: tl.constexpr = pos_t.shape[0]
 """
 KERNEL_SIG_OLD = """\
     CACHE_HAS_ROPE_POS: tl.constexpr,

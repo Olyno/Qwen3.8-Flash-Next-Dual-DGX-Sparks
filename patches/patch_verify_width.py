@@ -252,11 +252,11 @@ PUBLISH_NEW = """\
 
 ACCEPT_OLD = """\
                 num_accepted = max(len(generated_token_ids) - num_sampled, 0)
-                num_rejected = num_draft_tokens - num_accepted
+                num_rejected = len(scheduled_spec_token_ids) - num_accepted
 """
 ACCEPT_NEW = """\
                 num_accepted = max(len(generated_token_ids) - num_sampled, 0)
-                num_rejected = num_draft_tokens - num_accepted
+                num_rejected = len(scheduled_spec_token_ids) - num_accepted
                 if self._vw_active:
                     self._vw_accepted += num_accepted
                     self._vw_drafted += num_draft_tokens
